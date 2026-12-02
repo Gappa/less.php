@@ -30,8 +30,6 @@ class Less_Tree_Ruleset extends Less_Tree {
 	public $firstRoot;
 	/** @var true|null */
 	public $multiMedia;
-	/** @var true|null */
-	public $multiContainer;
 	/** @var Less_Tree_Extend[] */
 	public $allExtends;
 
@@ -104,7 +102,6 @@ class Less_Tree_Ruleset extends Less_Tree {
 		}
 
 		$mediaBlockCount = count( $env->mediaBlocks );
-		$containerBlockCount = count( $env->containerBlocks );
 
 		// Evaluate mixin calls.
 		$this->EvalMixinCalls( $ruleset, $env, $rsRuleCnt );
@@ -147,13 +144,6 @@ class Less_Tree_Ruleset extends Less_Tree {
 			$len = count( $env->mediaBlocks );
 			for ( $i = $mediaBlockCount; $i < $len; $i++ ) {
 				$env->mediaBlocks[$i]->bubbleSelectors( $ruleset->selectors );
-			}
-		}
-
-		if ( $containerBlockCount ) {
-			$len = count( $env->containerBlocks );
-			for ( $i = $containerBlockCount; $i < $len; $i++ ) {
-				$env->containerBlocks[$i]->bubbleSelectors( $ruleset->selectors );
 			}
 		}
 

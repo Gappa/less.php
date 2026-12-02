@@ -13,3 +13,118 @@
 		}
 	}
 }
+
+// Anonymous container and size queries
+@container (min-width: 400px) {
+	.anon {
+		color: red;
+	}
+}
+@container card (min-width: 400px) and (orientation: landscape) {
+	.and {
+		color: red;
+	}
+}
+
+// Range syntax, `not`, `or`
+@container (width > 400px) {
+	.range {
+		color: red;
+	}
+}
+@container card (400px <= width <= 700px) {
+	.range2 {
+		color: red;
+	}
+}
+@container not (width < 400px) {
+	.not {
+		color: red;
+	}
+}
+@container (width < 400px) or ((height < 400px) and (orientation: portrait)) {
+	.or {
+		color: red;
+	}
+}
+
+// Style queries
+@container style(--responsive: true) {
+	.style {
+		color: red;
+	}
+}
+@container card style(--theme: dark) and style(--size) {
+	.style-named {
+		color: red;
+	}
+}
+@container style((--a: 1) or (not (--b: calc(1px + 2px)))) {
+	.style-complex {
+		color: red;
+	}
+}
+.style-nested {
+	@container style(--theme: dark) {
+		color: white;
+	}
+}
+
+// Scroll-state queries
+@container scroll-state(stuck: top) {
+	.scroll-state {
+		color: red;
+	}
+}
+
+// Multiple conditions
+@container sidebar (width > 400px), style(--a: 1) {
+	.list {
+		color: red;
+	}
+}
+
+// Variables and math
+@cq-name: sidebar;
+@cq-width: 400px;
+@container @cq-name (width > @cq-width - 1) and (min-width: (@cq-width / 2)) {
+	.vars {
+		color: red;
+	}
+}
+
+// Nested container queries stay nested
+.nested {
+	color: blue;
+	@container outer (min-width: 400px) {
+		color: green;
+		@container inner style(--theme: dark) {
+			color: red;
+		}
+		@media print {
+			color: black;
+		}
+	}
+}
+
+// Empty container queries are dropped
+.empty {
+	@container (min-width: 400px) {
+	}
+}
+
+// Extend is scoped to the container query
+.extend-target {
+	color: red;
+}
+.extend {
+	@container (min-width: 400px) {
+		&:extend(.extend-target);
+	}
+}
+
+// Container units
+.units {
+	width: 50cqi;
+	height: calc(10cqh + 2px);
+}

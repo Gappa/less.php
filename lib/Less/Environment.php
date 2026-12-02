@@ -39,12 +39,6 @@ class Less_Environment {
 	/** @var Less_Tree_Media[] */
 	public $mediaPath = [];
 
-	/** @var Less_Tree_Container[] */
-	public $containerBlocks = [];
-
-	/** @var Less_Tree_Container[] */
-	public $containerPath = [];
-
 	/** @var string[] */
 	public $imports = [];
 

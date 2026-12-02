@@ -77,6 +77,11 @@ class Less_Visitor_toCSS extends Less_VisitorReplacing {
 			$atRuleNode->accept( $this );
 			$visitDeeper = false;
 
+			// Like empty media queries, drop empty container queries.
+			if ( $atRuleNode->name === '@container' && $this->isEmptyAtRule( $atRuleNode ) ) {
+				return;
+			}
+
 			// the directive was directly referenced and therefore needs to be shown in the output
 			if ( $atRuleNode->getIsReferenced() ) {
 				return $atRuleNode;
@@ -337,6 +342,19 @@ class Less_Visitor_toCSS extends Less_VisitorReplacing {
 			$mapped[] = $p;
 		}
 		return new Less_Tree_Value( $mapped );
+	}
+
+	/**
+	 * @param Less_Tree_AtRule $atRuleNode
+	 * @return bool
+	 */
+	private function isEmptyAtRule( $atRuleNode ) {
+		foreach ( $atRuleNode->rules as $rule ) {
+			if ( !$rule instanceof Less_Tree_Ruleset || $rule->rules ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	public function hasVisibleChild( $atRuleNode ) {

@@ -712,6 +712,7 @@ class Less_Parser {
 			Less_Tree_Color::class,
 			Less_Tree_Comment::class,
 			Less_Tree_Condition::class,
+			Less_Tree_ContainerQuery::class,
 			Less_Tree_Declaration::class,
 			Less_Tree_DetachedRuleset::class,
 			Less_Tree_Dimension::class,
@@ -2856,21 +2857,157 @@ class Less_Parser {
 		}
 	}
 
+	/**
+	 * A container query at-rule (`@container`) with conditions such as:
+	 *
+	 *     sidebar (min-width: 400px)
+	 *     (width > 400px) and (height > 400px)
+	 *     card style(--theme: dark)
+	 *     not (width < 20em), scroll-state(stuck: top)
+	 *
+	 * The result is a regular (non-rooted) at-rule, which bubbles through selectors
+	 * like `@supports`. Nested container queries stay nested, because, unlike
+	 * media queries, they cannot be merged (each may query a different container).
+	 *
+	 * @see https://drafts.csswg.org/css-conditional-5/#container-rule
+	 * @return Less_Tree_AtRule|null
+	 */
 	private function parseContainer() {
-		if ( $this->MatchReg( '/\\G@container/' ) ) {
-			$this->save();
+		$index = $this->pos;
+		$this->save();
 
-			$features = $this->parseMediaFeatures();
-			$rules = $this->parseBlock();
+		if ( !$this->matchReg( '/\\G@container(?![\\w-])/' ) ) {
+			$this->forget();
+			return;
+		}
 
-			if ( $rules === null ) {
-				$this->restore();
-				return;
+		$conditions = [];
+		do {
+			$nodes = $this->parseContainerQuerySequence();
+			if ( !$nodes ) {
+				break;
+			}
+			$conditions[] = new Less_Tree_Expression( $nodes );
+		} while ( $this->matchChar( ',' ) );
+
+		$rules = $conditions ? $this->parseBlockRuleset() : null;
+		if ( !$rules ) {
+			$this->restore();
+			return;
+		}
+
+		$this->forget();
+		return new Less_Tree_AtRule(
+			'@container',
+			new Less_Tree_ContainerQuery( new Less_Tree_Value( $conditions ) ),
+			$rules,
+			$index,
+			false,
+			$this->env->currentFileInfo
+		);
+	}
+
+	/**
+	 * Parse a sequence of container query tokens, such as `card (width > 1px) and style(--a: 1)`.
+	 *
+	 * Stops at `,`, `)`, `{` or anything else it does not understand.
+	 *
+	 * @return Less_Tree[]|null Null on a parse error inside parentheses.
+	 */
+	private function parseContainerQuerySequence() {
+		$nodes = [];
+		while ( true ) {
+			$comment = $this->parseComment();
+			if ( $comment ) {
+				continue;
 			}
 
+			// Functional query, e.g. `style(…)` or `scroll-state(…)`.
+			// No whitespace is allowed between the name and the parenthesis.
+			$this->save();
+			$fn = $this->matchReg( '/\\G(-?[_a-zA-Z][\\w-]*)\\(/' );
+			if ( $fn ) {
+				$body = $this->parseContainerQueryBody();
+				if ( !$body || !$this->matchChar( ')' ) ) {
+					$this->restore();
+					return null;
+				}
+				$this->forget();
+				$nodes[] = new Less_Tree_Expression(
+					[ new Less_Tree_Keyword( $fn[1] ), new Less_Tree_Paren( $body ) ],
+					true
+				);
+				continue;
+			}
 			$this->forget();
-			return new Less_Tree_Container( $rules, $features, $this->pos, $this->env->currentFileInfo );
+
+			// Query in parens, e.g. `(min-width: 1px)`, `(width > 1px)` or `(not (width > 1px))`.
+			if ( $this->peekChar( '(' ) ) {
+				$this->save();
+				$this->matchChar( '(' );
+				$body = $this->parseContainerQueryBody();
+				if ( !$body || !$this->matchChar( ')' ) ) {
+					$this->restore();
+					return null;
+				}
+				$this->forget();
+				$nodes[] = new Less_Tree_Paren( $body );
+				continue;
+			}
+
+			// Range comparison operator.
+			$op = $this->matchReg( '/\\G(?:<=|>=|<|>|=)/' );
+			if ( $op ) {
+				$nodes[] = new Less_Tree_Anonymous( $op );
+				continue;
+			}
+
+			// Numbers, variables and math, e.g. `400px`, `@w` or `@w - 1`.
+			$e = $this->parseAddition();
+			if ( $e ) {
+				$nodes[] = $e;
+				continue;
+			}
+
+			// Container names, feature names and the `not`, `and`, `or` keywords.
+			$ident = $this->matchReg( '/\\G-?-?[_a-zA-Z][\\w-]*/' );
+			if ( $ident ) {
+				$nodes[] = new Less_Tree_Keyword( $ident );
+				continue;
+			}
+
+			break;
 		}
+
+		return $nodes ?: null;
+	}
+
+	/**
+	 * Parse the contents of a query in parens or of a functional query,
+	 * e.g. `min-width: 400px`, `--theme: dark`, `width > 400px` or `not (width > 400px)`.
+	 *
+	 * @return Less_Tree|null
+	 */
+	private function parseContainerQueryBody() {
+		$this->save();
+		$property = $this->parseProperty();
+		if ( $property ) {
+			$value = $this->parseValue();
+			if ( ( !$value || !$this->peekChar( ')' ) ) && str_starts_with( $property, '--' ) ) {
+				// Custom property values may contain almost anything.
+				$value = $this->parsePermissiveValue( [ ')' ] );
+			}
+			if ( $value && $this->peekChar( ')' ) ) {
+				$this->forget();
+				return new Less_Tree_Declaration(
+					$property, $value, null, null, $this->pos, $this->env->currentFileInfo, true
+				);
+			}
+		}
+		$this->restore();
+
+		$nodes = $this->parseContainerQuerySequence();
+		return $nodes ? new Less_Tree_Expression( $nodes ) : null;
 	}
 
 	/**

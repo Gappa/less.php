@@ -22,7 +22,6 @@ class Less_Tree_Selector extends Less_Tree {
 	public $isReferenced;
 	/** @var null|bool */
 	public $mediaEmpty;
-	public $containerEmpty;
 
 	/** @var int */
 	public $elements_len = 0;

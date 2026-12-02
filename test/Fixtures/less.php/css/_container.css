@@ -15,3 +15,93 @@
     --per-row: 1;
   }
 }
+@container (min-width: 400px) {
+  .anon {
+    color: red;
+  }
+}
+@container card (min-width: 400px) and (orientation: landscape) {
+  .and {
+    color: red;
+  }
+}
+@container (width > 400px) {
+  .range {
+    color: red;
+  }
+}
+@container card (400px <= width <= 700px) {
+  .range2 {
+    color: red;
+  }
+}
+@container not (width < 400px) {
+  .not {
+    color: red;
+  }
+}
+@container (width < 400px) or ((height < 400px) and (orientation: portrait)) {
+  .or {
+    color: red;
+  }
+}
+@container style(--responsive: true) {
+  .style {
+    color: red;
+  }
+}
+@container card style(--theme: dark) and style(--size) {
+  .style-named {
+    color: red;
+  }
+}
+@container style((--a: 1) or (not (--b: calc(1px + 2px)))) {
+  .style-complex {
+    color: red;
+  }
+}
+@container style(--theme: dark) {
+  .style-nested {
+    color: white;
+  }
+}
+@container scroll-state(stuck: top) {
+  .scroll-state {
+    color: red;
+  }
+}
+@container sidebar (width > 400px), style(--a: 1) {
+  .list {
+    color: red;
+  }
+}
+@container sidebar (width > 399px) and (min-width: 200px) {
+  .vars {
+    color: red;
+  }
+}
+.nested {
+  color: blue;
+}
+@container outer (min-width: 400px) {
+  .nested {
+    color: green;
+  }
+  @container inner style(--theme: dark) {
+    .nested {
+      color: red;
+    }
+  }
+  @media print {
+    .nested {
+      color: black;
+    }
+  }
+}
+.extend-target {
+  color: red;
+}
+.units {
+  width: 50cqi;
+  height: calc(10cqh + 2px);
+}
