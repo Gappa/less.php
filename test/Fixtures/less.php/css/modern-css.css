@@ -1,0 +1,105 @@
+@import url("theme.css") layer(base) supports(display: grid) screen;
+@import url("reset.css") layer;
+@media (width >= 600px) {
+  .range {
+    color: red;
+  }
+}
+@media (400px <= width <= 700px) and (hover) {
+  .range2 {
+    color: red;
+  }
+}
+@media not (color) or ((hover: hover) and (width < 1200px)) {
+  .range3 {
+    color: red;
+  }
+}
+@media (width >= 600px) {
+  .range-nested {
+    color: red;
+  }
+}
+@media (width >= 600px) and (orientation: landscape) {
+  .range-nested {
+    color: blue;
+  }
+}
+@layer reset, base;
+@layer base {
+  .layer {
+    color: red;
+  }
+}
+.layer-nested {
+  color: blue;
+}
+@layer base {
+  .layer-nested {
+    color: red;
+  }
+}
+.starting-style {
+  opacity: 1;
+  transition: opacity 1s;
+}
+@starting-style {
+  .starting-style {
+    opacity: 0;
+  }
+}
+@scope (.card) to (.content) {
+  img {
+    border: 1px solid;
+  }
+}
+@scope (.inner) {
+  .scope-nested :scope {
+    color: red;
+  }
+}
+.custom-props {
+  --empty: ;
+  --empty-compact: ;
+  --important: 1px !important;
+}
+.colors {
+  a: hsl(120deg 50% 50%);
+  b: hwb(194 0% 0% / 50%);
+  c: hsl(from red calc(h + 30) s l);
+  d: rgb(from var(--c) r g b / 50%);
+  e: color(display-p3 1 0 0);
+  f: oklch(70% 0.1 200 / 50%);
+  f2: lab(50% 40 59.5 / 0.5);
+  g: color-mix(in oklch, red 40%, blue);
+  h: light-dark(#000, #fff);
+  i: hsl(120, 50%, 50%);
+  j: #fff;
+}
+.math {
+  a: min(100%, 500px);
+  b: max(10vw, calc(1px + 2px));
+  c: min(var(--x), 10px);
+  d: clamp(1rem, 2.5vw + 1rem, 10px * 3);
+  e: round(up, 10.5px, 1px);
+  f: round(var(--x) * 2, 1px);
+  g: round(10.5px, 1px);
+  h: abs(var(--x));
+  i: mod(var(--x), 5px);
+  j: pow(var(--x), 2);
+  k: calc(2 * pi * 1rad);
+  l: calc(1px * e + 10px);
+  m: calc(infinity * 1px);
+  n: sign(var(--x) - 1px);
+  o: calc-size(auto, size + 10px);
+  p: 1px;
+  q: 10px;
+  r: 1.7;
+  s: 5px;
+  t: 3px;
+}
+.css-functions {
+  color: if(style(--theme: dark): red; else: blue);
+  width: attr(data-width type(<length>), 0px);
+  height: 1px;
+}

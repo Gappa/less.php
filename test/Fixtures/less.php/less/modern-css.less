@@ -1,0 +1,120 @@
+// Media Queries Level 4: range syntax and nested conditions
+@bp: 600px;
+@media (width >= @bp) {
+	.range {
+		color: red;
+	}
+}
+@media (400px <= width <= 700px) and (hover) {
+	.range2 {
+		color: red;
+	}
+}
+@media not (color) or ((hover: hover) and (width < @bp * 2)) {
+	.range3 {
+		color: red;
+	}
+}
+.range-nested {
+	@media (width >= @bp) {
+		color: red;
+		@media (orientation: landscape) {
+			color: blue;
+		}
+	}
+}
+
+// Cascade layers and conditional at-rules bubble through selectors
+@layer reset, base;
+@layer base {
+	.layer {
+		color: red;
+	}
+}
+.layer-nested {
+	color: blue;
+	@layer base {
+		color: red;
+	}
+}
+.starting-style {
+	opacity: 1;
+	transition: opacity 1s;
+	@starting-style {
+		opacity: 0;
+	}
+}
+@scope (.card) to (.content) {
+	img {
+		border: 1px solid;
+	}
+}
+.scope-nested {
+	@scope (.inner) {
+		:scope {
+			color: red;
+		}
+	}
+}
+
+// Import with layer() and supports()
+@import url("theme.css") layer(base) supports(display: grid) screen;
+@import url("reset.css") layer;
+
+// Custom properties
+.custom-props {
+	--empty: ;
+	--empty-compact:;
+	--important: 1px !important;
+}
+
+// CSS color syntax that Less does not evaluate
+.colors {
+	a: hsl(120deg 50% 50%);
+	b: hwb(194 0% 0% / 50%);
+	c: hsl(from red calc(h + 30) s l);
+	d: rgb(from var(--c) r g b / 50%);
+	e: color(display-p3 1 0 0);
+	f: oklch(70% 0.1 200 / 50%);
+	f2: lab(50% 40 59.5 / 0.5);
+	g: color-mix(in oklch, red 40%, blue);
+	h: light-dark(#000, #fff);
+	// Less functions still work
+	i: hsl(120, 50%, 50%);
+	j: color("#fff");
+}
+
+// CSS math functions
+@w: 10px;
+.math {
+	a: min(100%, 500px);
+	b: max(10vw, calc(1px + 2px));
+	c: min(var(--x), @w);
+	d: clamp(1rem, 2.5vw + 1rem, @w * 3);
+	e: round(up, 10.5px, 1px);
+	f: round(var(--x) * 2, 1px);
+	g: round(10.5px, 1px);
+	h: abs(var(--x));
+	i: mod(var(--x), 5px);
+	j: pow(var(--x), 2);
+	k: calc(2 * pi * 1rad);
+	l: calc(1px * e + @w);
+	m: calc(infinity * 1px);
+	n: sign(var(--x) - 1px);
+	o: calc-size(auto, size + 10px);
+	// Less functions still work
+	p: min(1px, 3px, 2px);
+	q: max(@w, 2px);
+	r: round(1.67, 1);
+	s: abs(@w - 15px);
+	t: mod(18px, 5px);
+}
+
+// Other CSS functions that Less does not understand are kept as-is
+@theme-color: red;
+.css-functions {
+	color: if(style(--theme: dark): @{theme-color}; else: blue);
+	width: attr(data-width type(<length>), 0px);
+	// Less if() still works
+	height: if((@w > 5px), 1px, 2px);
+}

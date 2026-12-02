@@ -82,7 +82,7 @@ class Less_Functions {
 		}
 	}
 
-	public function hsl( $h, $s, $l ) {
+	public function hsl( $h = null, $s = null, $l = null ) {
 		$color = $this->hsla( $h, $s, $l, 1.0 );
 		if ( $color ) {
 			$color->value = "hsl";
@@ -705,6 +705,14 @@ class Less_Functions {
 	}
 
 	public function round( $n, $f = false ) {
+		// CSS round(), e.g. `round(up, 10.5px, 1px)` or `round(var(--x), 1px)`:
+		// output as-is unless it is Less round(number, decimalPlaces).
+		if ( !$n instanceof Less_Tree_Dimension
+			|| ( $f !== false && !( $f instanceof Less_Tree_Dimension && $f->unit->isEmpty() ) )
+		) {
+			return null;
+		}
+
 		$fraction = 0;
 		if ( $f !== false ) {
 			$fraction = $f->value;
@@ -718,7 +726,11 @@ class Less_Functions {
 	}
 
 	public function mod( $a, $b ) {
-		return new Less_Tree_Dimension( $a->value % $b->value, $a->unit );
+		// CSS mod(), e.g. `mod(var(--x), 5px)`: output as-is.
+		if ( !$a instanceof Less_Tree_Dimension || !$b instanceof Less_Tree_Dimension ) {
+			return null;
+		}
+		return new Less_Tree_Dimension( fmod( (float)$a->value, (float)$b->value ), $a->unit );
 	}
 
 	public function pow( $x, $y ) {
@@ -726,7 +738,8 @@ class Less_Functions {
 			$x = new Less_Tree_Dimension( $x );
 			$y = new Less_Tree_Dimension( $y );
 		} elseif ( !( $x instanceof Less_Tree_Dimension ) || !( $y instanceof Less_Tree_Dimension ) ) {
-			throw new Less_Exception_Compiler( 'Arguments must be numbers' );
+			// CSS pow(), e.g. `pow(var(--x), 2)`: output as-is.
+			return null;
 		}
 
 		return new Less_Tree_Dimension( pow( $x->value, $y->value ), $x->unit );
@@ -784,6 +797,10 @@ class Less_Functions {
 			return new Less_Tree_Dimension( $fn( ...$args ), $unit );
 		} elseif ( is_numeric( $args[0] ) ) {
 			return $fn( ...$args );
+		} elseif ( $args[0] instanceof Less_Tree ) {
+			// CSS math function with a non-numeric argument, e.g. `abs(var(--x))`
+			// or `sin(calc(…))`: output as-is.
+			return null;
 		} else {
 			throw new Less_Exception_Compiler( "math functions take numbers as parameters" );
 		}
@@ -811,13 +828,17 @@ class Less_Functions {
 		// value is the index into the order array.
 		$values = [];
 
-		for ( $i = 0; $i < $arg_count; $i++ ) {
+		// NOTE: count() is re-evaluated, as list arguments are appended to $args (Less.js 4).
+		for ( $i = 0; $i < count( $args ); $i++ ) {
 			$current = $args[$i];
 			if ( !( $current instanceof Less_Tree_Dimension ) ) {
-				if ( $args[$i] instanceof Less_Tree_HasValueProperty && is_array( $args[$i]->value ) ) {
-					$args[] = $args[$i]->value;
+				if ( $current instanceof Less_Tree_HasValueProperty && is_array( $current->value ) ) {
+					array_push( $args, ...$current->value );
+					continue;
 				}
-				continue;
+				// CSS min()/max() with a non-numeric argument, e.g. `min(var(--x), 10px)`
+				// or `max(10vw, calc(…))`: output as-is (like Less.js 4).
+				return null;
 			}
 			// PhanTypeInvalidDimOffset -- False positive, safe after continue or non-first iterations
 			'@phan-var non-empty-list<Less_Tree_Dimension> $order';
@@ -850,7 +871,9 @@ class Less_Functions {
 			} else {
 
 				if ( $unitStatic && $unit !== $unitStatic ) {
-					throw new Less_Exception_Compiler( 'incompatible types' );
+					// CSS min()/max() can compare incompatible units at runtime,
+					// e.g. `min(100%, 500px)`: output as-is (like Less.js 4).
+					return null;
 				}
 				$values[$unit] = count( $order );
 				$order[] = $current;
@@ -907,7 +930,7 @@ class Less_Functions {
 	/**
 	 * @see less-3.13.1.js#colorFunctions.color
 	 * @param Less_Tree_Quoted|Less_Tree_Color|Less_Tree_Keyword $c
-	 * @return Less_Tree_Color
+	 * @return Less_Tree_Color|null
 	 */
 	public function color( $c ) {
 		if ( ( $c instanceof Less_Tree_Quoted ) &&
@@ -915,6 +938,11 @@ class Less_Functions {
 		) {
 			$value = substr( $c->value, 1 );
 			return new Less_Tree_Color( $value, null, '#' . $value );
+		}
+
+		// CSS color(), e.g. `color(display-p3 1 0 0 / 50%)`: output as-is.
+		if ( !( $c instanceof Less_Tree_Quoted || $c instanceof Less_Tree_Color || $c instanceof Less_Tree_Keyword ) ) {
+			return null;
 		}
 
 		// phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition

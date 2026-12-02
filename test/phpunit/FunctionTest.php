@@ -58,7 +58,8 @@ class FunctionTest extends LessTestCase {
 		// that doesn't use a value property.
 		//
 		// This is garbage input. We mainly test it to ensure we handle it without
-		// causing internal warnings/errors.
+		// causing internal warnings/errors. Like Less.js 4, non-numeric arguments
+		// make it output the CSS min() as-is.
 		$lessCode = '
 		.foo {
 			color: min(rgb(1,1,1), 2, rgb(3,3,3));
@@ -71,7 +72,7 @@ class FunctionTest extends LessTestCase {
 
 		$expected = <<<CSS
 .foo {
-  color: 2;
+  color: min(#010101, 2, #030303);
 }
 CSS;
 		$this->assertEquals( $expected, $css );

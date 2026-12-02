@@ -12,6 +12,51 @@ class Less_Tree_Call extends Less_Tree {
 	public $args;
 	/** @var bool */
 	public $calc;
+
+	/**
+	 * CSS functions that are not Less functions, and whose arguments are output
+	 * without evaluating math, like `calc()` (variables are still substituted).
+	 *
+	 * - Math functions, as the browser can evaluate operations on mixed units,
+	 *   e.g. `clamp(1rem, 2.5vw + 1rem, 3rem)`.
+	 * - Color functions, where `/` separates the alpha value, e.g. `oklch(70% 0.1 200 / 50%)`.
+	 */
+	private const CALC_FUNCTIONS = [
+		'calc' => true,
+		'calc-size' => true,
+		'clamp' => true,
+		'rem' => true,
+		'sign' => true,
+		'hypot' => true,
+		'log' => true,
+		'exp' => true,
+		'atan2' => true,
+		'hwb' => true,
+		'lab' => true,
+		'lch' => true,
+		'oklab' => true,
+		'oklch' => true,
+	];
+
+	/**
+	 * CSS math functions that are also Less functions. If their arguments cannot be
+	 * evaluated by Less, e.g. `round(var(--x) * 2, 1px)`, they are output like `calc()`.
+	 */
+	private const CSS_MATH_FUNCTIONS = [
+		'min' => true,
+		'max' => true,
+		'round' => true,
+		'mod' => true,
+		'abs' => true,
+		'sqrt' => true,
+		'pow' => true,
+		'sin' => true,
+		'cos' => true,
+		'tan' => true,
+		'asin' => true,
+		'acos' => true,
+		'atan' => true,
+	];
 	/** @var int */
 	public $index;
 	/** @var array|null */
@@ -20,7 +65,7 @@ class Less_Tree_Call extends Less_Tree {
 	public function __construct( $name, $args, $index, $currentFileInfo = null ) {
 		$this->name = $name;
 		$this->args = $args;
-		$this->calc = $name === 'calc';
+		$this->calc = isset( self::CALC_FUNCTIONS[ strtolower( $name ) ] );
 		$this->index = $index;
 		$this->currentFileInfo = $currentFileInfo;
 	}
@@ -144,6 +189,20 @@ class Less_Tree_Call extends Less_Tree {
 					$this->exitCalc( $env, $currentMathContext );
 
 				} catch ( Exception $e ) {
+					if ( $func === $funcBuiltin
+						&& isset( self::CSS_MATH_FUNCTIONS[$nameLC] )
+						&& $e instanceof Less_Exception_Compiler
+						&& str_starts_with( $e->getMessage(), 'Operation on an invalid type' )
+					) {
+						// Output CSS math function as-is, see CSS_MATH_FUNCTIONS
+						$env->mathOn = false;
+						foreach ( $this->args as $a ) {
+							$args[] = $a->compile( $env );
+						}
+						$this->exitCalc( $env, $currentMathContext );
+						return new self( $this->name, $args, $this->index, $this->currentFileInfo );
+					}
+
 					// Preserve original trace, especially from custom functions.
 					// https://github.com/wikimedia/less.php/issues/38
 

@@ -72,6 +72,8 @@ class Less_Parser {
 	private $saveStack = [];
 	/** @var int */
 	private $furthest;
+	/** @var int Nesting depth of CSS math function arguments, see CSS_MATH_FUNCTIONS */
+	private $inCssMath = 0;
 
 	/** @var bool */
 	private $autoCommentAbsorb = true;
@@ -1376,7 +1378,7 @@ class Less_Parser {
 
 		$this->save();
 
-		$name = $this->matchReg( '/\\G([\w-]+|%|progid:[\w\.]+)\(/' );
+		$name = $this->matchReg( self::CALL_REGEX );
 		if ( !$name ) {
 			$this->forget();
 			return;
@@ -1396,19 +1398,124 @@ class Less_Parser {
 				return $args;
 			}
 		}
+		$parsed = true;
 		if ( $nameLC === 'boolean' || $nameLC === 'if' ) {
-			$args = [ $this->parseCondition() ?? $this->Error( 'expected condition' ) ];
+			$condition = $this->parseCondition();
+			if ( $condition ) {
+				$args = [ $condition ];
+			} elseif ( $nameLC === 'if' ) {
+				// Not a Less condition, try CSS if(), e.g. `if(style(--x: 1): red; else: blue)`
+				$parsed = false;
+			} else {
+				$this->Error( 'expected condition' );
+			}
 		}
 
-		$args = $this->parseEntitiesArguments( $args );
-
-		if ( !$this->matchChar( ')' ) ) {
-			$this->restore();
-			return;
+		if ( $parsed ) {
+			$isCssMath = isset( self::CSS_MATH_FUNCTIONS[$nameLC] );
+			if ( $isCssMath ) {
+				$this->inCssMath++;
+			}
+			try {
+				$args = $this->parseEntitiesArguments( $args );
+			} finally {
+				if ( $isCssMath ) {
+					$this->inCssMath--;
+				}
+			}
+			$parsed = $this->matchChar( ')' );
 		}
 
-		$this->forget();
-		return new Less_Tree_Call( $name, $args, $index, $this->env->currentFileInfo );
+		if ( $parsed ) {
+			$this->forget();
+			return new Less_Tree_Call( $name, $args, $index, $this->env->currentFileInfo );
+		}
+
+		// Arguments of CSS functions that Less does not understand, e.g. `if(…)`
+		// or `attr(data-width type(<length>), 0px)`, are kept as-is.
+		$this->restore();
+		$this->save();
+		if ( ( $nameLC === 'if' || !$this->isLessFunction( $nameLC ) ) && $this->matchReg( self::CALL_REGEX ) ) {
+			$raw = $this->parseRawFunctionArguments();
+			if ( $raw !== null && $this->matchChar( ')' ) ) {
+				$this->forget();
+				// Treat like escaped quoted values, so that `@{var}` is interpolated.
+				return new Less_Tree_Quoted( '\'', $name . '(' . $raw . ')', true, $index, $this->env->currentFileInfo );
+			}
+		}
+
+		$this->restore();
+	}
+
+	/** Name and opening parenthesis of a function call */
+	private const CALL_REGEX = '/\\G([\w-]+|%|progid:[\w\.]+)\(/';
+
+	/**
+	 * CSS math functions, whose arguments may contain keywords as operands,
+	 * e.g. `calc(pi * 1px)` or `calc-size(auto, size + 10px)`.
+	 */
+	private const CSS_MATH_FUNCTIONS = [
+		'calc' => true, 'calc-size' => true, 'clamp' => true, 'min' => true, 'max' => true,
+		'round' => true, 'mod' => true, 'rem' => true, 'abs' => true, 'sign' => true,
+		'sin' => true, 'cos' => true, 'tan' => true, 'asin' => true, 'acos' => true, 'atan' => true,
+		'atan2' => true, 'pow' => true, 'sqrt' => true, 'hypot' => true, 'log' => true, 'exp' => true,
+	];
+
+	/**
+	 * Whether a function is a Less built-in or registered custom function,
+	 * whose arguments must be parsed as Less.
+	 */
+	private function isLessFunction( string $nameLC ): bool {
+		static $builtins = null;
+		$builtins ??= array_fill_keys( array_map( 'strtolower', get_class_methods( Less_Functions::class ) ), true );
+		return isset( $builtins[$nameLC] )
+			|| isset( $builtins[ str_replace( '-', '', $nameLC ) ] )
+			|| isset( $this->env->functions[$nameLC] );
+	}
+
+	/**
+	 * Consume raw function arguments up to (not including) the closing parenthesis,
+	 * respecting nested parentheses, strings and comments.
+	 *
+	 * @return string|null Null if the arguments are not terminated.
+	 */
+	private function parseRawFunctionArguments() {
+		$start = $this->pos;
+		$depth = 0;
+		for ( $i = $start; $i < $this->input_len; $i++ ) {
+			$c = $this->input[$i];
+			if ( $c === '"' || $c === "'" ) {
+				// Skip the string, including escaped quotes
+				if ( !preg_match( '/\\G(?:[^' . $c . '\\\\]|\\\\.)*' . $c . '/s', $this->input, $m, 0, $i + 1 ) ) {
+					return null;
+				}
+				$i += strlen( $m[0] );
+			} elseif ( $c === '/' && ( $this->input[$i + 1] ?? '' ) === '*' ) {
+				$end = strpos( $this->input, '*/', $i + 2 );
+				if ( $end === false ) {
+					return null;
+				}
+				$i = $end + 1;
+			} elseif ( $c === '@' && ( $this->input[$i + 1] ?? '' ) === '{' ) {
+				// Variable interpolation, e.g. `@{var}`
+				$end = strpos( $this->input, '}', $i + 2 );
+				if ( $end === false ) {
+					return null;
+				}
+				$i = $end;
+			} elseif ( $c === '(' ) {
+				$depth++;
+			} elseif ( $c === ')' ) {
+				if ( $depth === 0 ) {
+					$this->pos = $i;
+					return trim( substr( $this->input, $start, $i - $start ) );
+				}
+				$depth--;
+			} elseif ( $c === '{' || $c === '}' ) {
+				return null;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -2555,6 +2662,10 @@ class Less_Parser {
 					&& $name[0] instanceof Less_Tree_Keyword
 					&& $name[0]->value && str_starts_with( $name[0]->value, '--' ) ) {
 					$value = $this->parsePermissiveValue( [ ';', '}' ] );
+					// Empty custom property, e.g. `--x: ;` (valid since CSS Variables Level 1)
+					if ( !$value && $this->peekReg( '/\\G[;}]/' ) ) {
+						$value = new Less_Tree_Anonymous( '', $index );
+					}
 				} else {
 					// Try to store values as anonymous
 					// If we need the value later we'll re-parse it in ruleset.parseValue
@@ -2787,13 +2898,16 @@ class Less_Parser {
 		$nodes = [];
 
 		do {
-			$e = $this->parseEntitiesKeyword() ?? $this->parseEntitiesVariable();
+			$e = $this->parseQueryFunction() ?? $this->parseEntitiesKeyword() ?? $this->parseEntitiesVariable();
 			if ( $e ) {
 				$nodes[] = $e;
-			} elseif ( $this->matchChar( '(' ) ) {
+			} elseif ( $this->peekChar( '(' ) ) {
+				$this->save();
+				$this->matchChar( '(' );
 				$p = $this->parseProperty();
 				$e = $this->parseValue();
 				if ( $this->matchChar( ')' ) ) {
+					$this->forget();
 					if ( $p && $e ) {
 						$r = new Less_Tree_Declaration( $p, $e, null, null, $this->pos, $this->env->currentFileInfo, true );
 						$nodes[] = new Less_Tree_Paren( $r );
@@ -2803,7 +2917,14 @@ class Less_Parser {
 						return null;
 					}
 				} else {
-					return null;
+					// Range syntax or nested conditions, e.g. `(width >= 600px)`
+					// or `(not (hover: hover))` (Media Queries Level 4).
+					$this->restore();
+					$e = $this->parseQueryInParens();
+					if ( !$e ) {
+						return null;
+					}
+					$nodes[] = $e;
 				}
 			}
 		} while ( $e );
@@ -2883,7 +3004,7 @@ class Less_Parser {
 
 		$conditions = [];
 		do {
-			$nodes = $this->parseContainerQuerySequence();
+			$nodes = $this->parseQuerySequence();
 			if ( !$nodes ) {
 				break;
 			}
@@ -2907,14 +3028,60 @@ class Less_Parser {
 		);
 	}
 
+	/** Name and opening parenthesis of a functional query, e.g. `style(` */
+	private const QUERY_FUNCTION_REGEX = '/\\G(-?[_a-zA-Z][\\w-]*)\\(/';
+
 	/**
-	 * Parse a sequence of container query tokens, such as `card (width > 1px) and style(--a: 1)`.
+	 * Parse a functional query, such as `style(--a: 1)`, `scroll-state(stuck: top)`,
+	 * or `layer(base)` and `supports(display: grid)` in `@import`.
+	 *
+	 * No whitespace is allowed between the name and the parenthesis, and none is output.
+	 *
+	 * @return Less_Tree_Expression|null
+	 */
+	private function parseQueryFunction() {
+		$this->save();
+		$fn = $this->matchReg( self::QUERY_FUNCTION_REGEX );
+		if ( $fn ) {
+			$body = $this->parseQueryBody();
+			if ( $body && $this->matchChar( ')' ) ) {
+				$this->forget();
+				return new Less_Tree_Expression(
+					[ new Less_Tree_Keyword( $fn[1] ), new Less_Tree_Paren( $body ) ],
+					true
+				);
+			}
+		}
+		$this->restore();
+		return null;
+	}
+
+	/**
+	 * Parse a query in parens, such as `(min-width: 1px)`, `(width > 1px)` or `(not (hover))`.
+	 *
+	 * @return Less_Tree_Paren|null
+	 */
+	private function parseQueryInParens() {
+		$this->save();
+		if ( $this->matchChar( '(' ) ) {
+			$body = $this->parseQueryBody();
+			if ( $body && $this->matchChar( ')' ) ) {
+				$this->forget();
+				return new Less_Tree_Paren( $body );
+			}
+		}
+		$this->restore();
+		return null;
+	}
+
+	/**
+	 * Parse a sequence of media or container query tokens, such as `card (width > 1px) and style(--a: 1)`.
 	 *
 	 * Stops at `,`, `)`, `{` or anything else it does not understand.
 	 *
 	 * @return Less_Tree[]|null Null on a parse error inside parentheses.
 	 */
-	private function parseContainerQuerySequence() {
+	private function parseQuerySequence() {
 		$nodes = [];
 		while ( true ) {
 			$comment = $this->parseComment();
@@ -2923,36 +3090,25 @@ class Less_Parser {
 			}
 
 			// Functional query, e.g. `style(…)` or `scroll-state(…)`.
-			// No whitespace is allowed between the name and the parenthesis.
-			$this->save();
-			$fn = $this->matchReg( '/\\G(-?[_a-zA-Z][\\w-]*)\\(/' );
-			if ( $fn ) {
-				$body = $this->parseContainerQueryBody();
-				if ( !$body || !$this->matchChar( ')' ) ) {
-					$this->restore();
-					return null;
-				}
-				$this->forget();
-				$nodes[] = new Less_Tree_Expression(
-					[ new Less_Tree_Keyword( $fn[1] ), new Less_Tree_Paren( $body ) ],
-					true
-				);
+			$e = $this->parseQueryFunction();
+			if ( $e ) {
+				$nodes[] = $e;
 				continue;
 			}
-			$this->forget();
 
 			// Query in parens, e.g. `(min-width: 1px)`, `(width > 1px)` or `(not (width > 1px))`.
 			if ( $this->peekChar( '(' ) ) {
-				$this->save();
-				$this->matchChar( '(' );
-				$body = $this->parseContainerQueryBody();
-				if ( !$body || !$this->matchChar( ')' ) ) {
-					$this->restore();
+				$e = $this->parseQueryInParens();
+				if ( !$e ) {
 					return null;
 				}
-				$this->forget();
-				$nodes[] = new Less_Tree_Paren( $body );
+				$nodes[] = $e;
 				continue;
+			}
+
+			if ( $this->peekReg( self::QUERY_FUNCTION_REGEX ) ) {
+				// Malformed functional query.
+				return null;
 			}
 
 			// Range comparison operator.
@@ -2988,7 +3144,7 @@ class Less_Parser {
 	 *
 	 * @return Less_Tree|null
 	 */
-	private function parseContainerQueryBody() {
+	private function parseQueryBody() {
 		$this->save();
 		$property = $this->parseProperty();
 		if ( $property ) {
@@ -3006,7 +3162,7 @@ class Less_Parser {
 		}
 		$this->restore();
 
-		$nodes = $this->parseContainerQuerySequence();
+		$nodes = $this->parseQuerySequence();
 		return $nodes ? new Less_Tree_Expression( $nodes ) : null;
 	}
 
@@ -3093,6 +3249,11 @@ class Less_Parser {
 				break;
 			case "@document":
 			case "@supports":
+			// Conditional/cascade at-rules that bubble through selectors
+			// like `@supports`, e.g. `.a { @starting-style { opacity: 0; } }`.
+			case "@layer":
+			case "@scope":
+			case "@starting-style":
 				$hasUnknown = true;
 				$isRooted = false;
 				break;
@@ -3411,6 +3572,16 @@ class Less_Parser {
 	}
 
 	/**
+	 * A keyword in CSS math, e.g. `pi`, `e`, `infinity`, or `size` in `calc-size()`.
+	 *
+	 * @return Less_Tree_Keyword|null
+	 */
+	private function parseCssMathKeyword() {
+		$k = $this->matchReg( '/\\G-?[_a-zA-Z][\\w-]*(?![\\w(-])/' );
+		return $k ? new Less_Tree_Keyword( $k ) : null;
+	}
+
+	/**
 	 * An operand is anything that can be part of an operation,
 	 * such as a Color, or a Variable
 	 *
@@ -3436,7 +3607,9 @@ class Less_Parser {
 			?? $this->parseEntitiesCall()
 			?? $this->parseEntitiesQuoted( true )
 			// TODO: from less-3.13.1.js missing entities.colorKeyword()
-			?? $this->parseEntitiesMixinLookup();
+			?? $this->parseEntitiesMixinLookup()
+			// Keywords in CSS math, e.g. `calc(pi * 1px)` or `calc-size(auto, size + 10px)`
+			?? ( $this->inCssMath ? $this->parseCssMathKeyword() : null );
 
 		if ( $negate ) {
 			$o->parensInOp = true;
